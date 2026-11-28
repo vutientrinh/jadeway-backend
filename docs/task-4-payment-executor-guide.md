@@ -933,7 +933,7 @@ class StubPaymentProviderTest {
 ### Run
 
 ```powershell
-cd payment
+cd backend
 .\mvnw.cmd spotless:apply
 .\mvnw.cmd spotless:check test     # Docker must be running (Testcontainers)
 ```
@@ -943,7 +943,7 @@ cd payment
 ## Step 12 — Demo it end to end
 
 ```bash
-cd payment
+cd backend
 docker compose down -v            # fresh DB + topics (V4 is new)
 docker compose up --build -d
 docker compose logs -f payment-local    # keep open in a second terminal
