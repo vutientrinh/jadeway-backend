@@ -996,7 +996,7 @@ Points to understand:
 ## Demo on Docker
 
 ```powershell
-cd C:\WorkSpace\Code\Payment_Project\payment
+cd C:\WorkSpace\Code\jadeway\payment
 docker compose down -v
 docker compose up --build -d
 docker compose logs -f payment-local     # second terminal

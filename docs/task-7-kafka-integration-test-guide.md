@@ -314,7 +314,7 @@ class PaymentExecutorKafkaIntegrationTest {
 Docker Desktop must be running.
 
 ```powershell
-cd C:\WorkSpace\Code\Payment_Project\payment
+cd C:\WorkSpace\Code\jadeway\payment
 .\mvnw.cmd spotless:apply
 .\mvnw.cmd test -Dtest=PaymentExecutorKafkaIntegrationTest   # 2 tests, ~20-40 s (first run pulls apache/kafka)
 .\mvnw.cmd clean test                                        # all 16 tests
