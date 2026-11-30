@@ -26,5 +26,9 @@ public class KafkaTestcontainersConfiguration {
   NewTopic paymentStatusChangedTopic() {
     return TopicBuilder.name("payment.status-changed.v1").partitions(3).replicas(1).build();
   }
-  ;
+
+  @Bean
+  NewTopic paymentRequestedDeadLetterTopic() {
+    return TopicBuilder.name("payment.requested.v1.dlt").partitions(3).replicas(1).build();
+  }
 }

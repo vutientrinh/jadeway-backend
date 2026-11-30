@@ -17,6 +17,7 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:19092
       KAFKA_OUTBOX_PUBLISHER_ENABLED: "true"
       PAYMENT_EXECUTOR_ENABLED: "true"
+      PAYMENT_RECONCILIATION_ENABLED: "true"
     depends_on:
       payment-postgres:
         condition: service_healthy
@@ -89,10 +90,11 @@ services:
     entrypoint: [ "/bin/bash", "-ec" ]
     command:
       - |
-        for topic in payment.requested.v1 payment.status-changed.v1; do
+        for topic in payment.requested.v1 payment.requested.v1.dlt payment.status-changed.v1; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 \
             --create --if-not-exists --topic "$$topic" --partitions 3 --replication-factor 1
         done
+
     restart: "no"
     networks:
       - payment-network

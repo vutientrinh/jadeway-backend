@@ -2,9 +2,12 @@ package com.example.payment.payment.infrastructure.repository;
 
 import com.example.payment.payment.application.PaymentRepository;
 import com.example.payment.payment.domain.PaymentEntity;
+import com.example.payment.payment.domain.PaymentStatus;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -30,5 +33,16 @@ public class JpaPaymentRepository implements PaymentRepository {
   @Override
   public boolean existsByOrderId(Long orderId) {
     return jpaDataPaymentRepository.existsByOrderId(orderId);
+  }
+
+  @Override
+  public List<Long> findIdsDueForReconciliation(
+      LocalDateTime retryBefore, LocalDateTime stuckBefore, int limit) {
+    return jpaDataPaymentRepository.findIdsDueForReconciliation(
+        retryBefore,
+        stuckBefore,
+        PaymentStatus.RECONCILIATION_REQUIRED,
+        PaymentStatus.PROCESSING,
+        PageRequest.of(0, limit));
   }
 }
