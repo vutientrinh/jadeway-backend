@@ -46,7 +46,7 @@ public class StubPaymentProvider implements PaymentProvider {
         resultsByKey.computeIfAbsent(idempotencyKey, key -> decide(amount));
     if (amount.compareTo(timeoutAmount) == 0) {
       log.warn("Stub provider: charged key {} but simulating a timeout", idempotencyKey);
-      throw new ProviderOutcomeUnknownException("Stub provider timeout (charge was made");
+      throw new ProviderOutcomeUnknownException("Stub provider timeout (charge was made)");
     }
     return result;
   }

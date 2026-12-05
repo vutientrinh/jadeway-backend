@@ -1,5 +1,11 @@
 package com.example.payment.payment.infrastructure.messaging;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.*;
+import static org.testcontainers.shaded.org.awaitility.Awaitility.await;
+
 import com.example.payment.KafkaTestcontainersConfiguration;
 import com.example.payment.TestcontainersConfiguration;
 import com.example.payment.payment.application.PaymentProvider;
@@ -7,7 +13,10 @@ import com.example.payment.payment.application.PaymentService;
 import com.example.payment.payment.domain.PaymentMethod;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -15,6 +24,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.test.utils.KafkaTestUtils;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 @SpringBootTest(
@@ -42,6 +52,49 @@ class PaymentFailureHandlingIntegrationTest {
   @Test
   void lostProviderResponseIsResolvedByReconciliationWithoutSecondCharge() {
     Long paymentId = createPayment(new BigDecimal("7777000.00"));
+    await().atMost(TIMEOUT).until(() -> "COMPLETED".equals((paymentStatus(paymentId))));
+    assertThat(orderStatusOfPayment(paymentId)).isEqualTo("PAID");
+    verify(paymentProvider, times(1)).charge(eq(paymentId), any(), any(), any());
+    verify(paymentProvider, atLeastOnce()).findByIdempotencyKey("payment-" + paymentId);
+    assertThat(statusEvents(paymentId))
+        .containsExactly("PROCESSING", "RECONCILIATION_REQUIRED", "COMPLETED");
+  }
+
+  //
+  @Test
+  void poisonMessagesGoesToDeadLetterTopic() throws Exception {
+    kafkaTemplate.send(REQUEST_TOPIC, "poison", "this is not json").get();
+    try (Consumer<String, String> consumer =
+        consumerFactory.createConsumer("dlt-check-" + UUID.randomUUID(), null)) {
+      consumer.subscribe(List.of(DEAD_LETTER_TOPIC));
+      ConsumerRecord<String, String> parked =
+          KafkaTestUtils.getSingleRecord(consumer, DEAD_LETTER_TOPIC, TIMEOUT);
+      assertThat(parked.key()).isEqualTo("poison");
+      assertThat(parked.value()).isEqualTo("this is not json");
+    }
+  }
+
+  private List<String> statusEvents(Long paymentId) {
+    return jdbcTemplate.queryForList(
+        """
+                      select payload -> 'payload' ->> 'nextStatus' from outbox_events
+                      where event_type = 'payment.status-changed.v1' and aggregate_id = ?
+                      order by id
+                      """,
+        String.class,
+        paymentId);
+  }
+
+  private String orderStatusOfPayment(Long paymentId) {
+    return jdbcTemplate.queryForObject(
+        "select o.order_status from orders o join payments p on p.order_id = o.id where p.id = ?",
+        String.class,
+        paymentId);
+  }
+
+  private String paymentStatus(Long paymentId) {
+    return jdbcTemplate.queryForObject(
+        "select payment_status from payments where id = ?", String.class, paymentId);
   }
 
   private Long createPayment(BigDecimal amount) {
