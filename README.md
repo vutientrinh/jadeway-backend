@@ -250,23 +250,14 @@ Existing unit tests cover payment-event serialization, outbox state/retry behavi
 
 - The API has no authentication/authorization, ownership checks, or idempotency key.
 - `existsByOrderId` is an early check; it does not replace the database constraint under concurrent payment-creation requests. `DataIntegrityViolationException` is mapped to `409`.
-- There is no Kafka consumer/payment-provider adapter, inbox deduplication, reconciliation, DLT/replay, outbox metrics, or alerting.
+- There is no DLT replay tool, outbox metrics, or alerting yet (the consumer, inbox deduplication, reconciliation job and dead letter topic are done; see docs/DONE.md).
 - Do not place card data, payment tokens, or PII in Kafka payloads or application logs.
 
 See [docs/kafka-transactional-outbox-roadmap.md](docs/kafka-transactional-outbox-roadmap.md) for the remaining roadmap and acceptance criteria.
 
-## Implementation guides
+## Docs
 
-Step-by-step coding guides, in the order to follow them. Each one has full code, the reason for
-each step, and a check at the end of every stage.
-
-| Order | Guide | Covers | Status |
-| --- | --- | --- | --- |
-| 1 | [docs/task-4-payment-executor-guide.md](docs/task-4-payment-executor-guide.md) | Kafka consumer, inbox dedup, stub provider, `payment.status-changed.v1` | done (2026-11-23) |
-| 1b | [docs/task-7-kafka-integration-test-guide.md](docs/task-7-kafka-integration-test-guide.md) | Testcontainers Kafka test: duplicate delivery never charges twice | done (2026-11-24) |
-| 1c | [docs/task-5-reconciliation-dlt-guide.md](docs/task-5-reconciliation-dlt-guide.md) | Provider timeout → reconciliation job, dead letter topic | not started |
-| 2 | [docs/security-auth-guide.md](docs/security-auth-guide.md) | JWT login, refresh tokens, Google sign-in, admin/user permissions | not started |
-| 3 | [docs/redis-otp-rate-limit-guide.md](docs/redis-otp-rate-limit-guide.md) | Redis, OTP on register and password reset, rate limiting | not started |
-
-The guides were written before the code they describe. Update the status here as each one is done,
-and fix a guide when the real code turns out different.
+- [docs/DONE.md](docs/DONE.md): what is finished (payment flow, outbox, executor, reconciliation, dead letter topic).
+- [docs/README.md](docs/README.md): what is left, in order.
+- [docs/kafka-transactional-outbox-roadmap.md](docs/kafka-transactional-outbox-roadmap.md): roadmap and acceptance criteria.
+- Guides for work not built yet: [docs/security-auth-guide.md](docs/security-auth-guide.md) (JWT, Google sign-in, roles), [docs/redis-otp-rate-limit-guide.md](docs/redis-otp-rate-limit-guide.md) (OTP, rate limiting).
