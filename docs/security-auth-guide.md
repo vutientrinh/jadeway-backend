@@ -2,8 +2,9 @@
 
 > **When to do this:** after Task 4 (payment executor) and the basic payment APIs are finished.
 > **Stack:** Spring Boot 4.1, Spring Security 7, Jackson 3 (`tools.jackson`), Flyway, PostgreSQL.
-> **Status of this code:** written against your code base but not compiled. Each stage ends with a
-> check, so a wrong import shows up early.
+> **Status of this code:** Stage 1 was applied to a copy of the repo on 2026-12-06 and run:
+> **26/26 tests green**. Stages 2-7 are written against your code base but not compiled yet; each
+> stage ends with a check, so a wrong import shows up early.
 
 ## 0. The big picture
 
@@ -57,8 +58,8 @@ the web/mobile apps have no Google button. That is a scope addition for the Lead
 
 | Stage | You build | Check |
 |---|---|---|
-| 1 | Dependencies, migration, user fields | existing tests green |
-| 2 | Lock everything: security config, 401/403 as JSON | `curl /orders` → 401 |
+| 1 | Migration, user fields, user lookups (no new dependency yet) | `mvnw test` → 26 green |
+| 2 | Security dependency, lock everything, 401/403 as JSON | `curl /orders` → 401 |
 | 3 | Token code: JWT issuer, refresh-token store | unit tests |
 | 4 | `/auth/*` endpoints and `/me` | login with curl |
 | 5 | Permissions: admin vs shopper, own data only | 403 / 404 with curl |
@@ -69,32 +70,13 @@ Paths are relative to `src/main/java/com/example/payment/` unless they start wit
 
 ---
 
-# Stage 1 — Dependencies, database, user fields
+# Stage 1 — Database, user fields, user lookups
 
-### 1.1 `pom.xml`
+No new dependency in this stage: the security starter goes in at the start of Stage 2, because the
+moment it is on the classpath the app needs the security configuration that Stage 2 writes. So
+Stage 1 ends with the whole test suite green.
 
-Add inside `<dependencies>`:
-
-```xml
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-security-test</artifactId>
-            <scope>test</scope>
-        </dependency>
-```
-
-- The first one brings Spring Security **and** the JWT library (Nimbus). "Resource server" is
-  Spring's name for "an API that accepts bearer tokens".
-- Spring Boot 4 renamed this starter. Guides for Boot 3 say `spring-boot-starter-oauth2-resource-server`.
-
-⚠️ The moment this dependency is on the classpath, **every endpoint needs a login**. That is the
-correct default. Stage 2 opens the public ones.
-
-### 1.2 Migration
+### 1.1 Migration
 
 `src/main/resources/db/migration/V5__identity.sql` (use the next free number if V5 is taken):
 
@@ -149,7 +131,7 @@ CREATE TABLE social_identities (
 - PostgreSQL allows many rows with `NULL` in a unique column, so phone-less Google users are fine.
 - Why hash the refresh token: if someone reads the table, they still cannot use any token.
 
-### 1.3 Role and status enums
+### 1.2 Role and status enums
 
 `customer/domain/Role.java`
 
@@ -177,7 +159,7 @@ public enum UserStatus {
 }
 ```
 
-### 1.4 `customer/domain/UserEntity.java` (replace)
+### 1.3 `customer/domain/UserEntity.java` (replace)
 
 ```java
 package com.example.payment.customer.domain;
@@ -262,7 +244,7 @@ public class UserEntity extends BaseEntity {
 `passwordHash` must never appear in a response. Your API already maps entities to explicit
 records (`CustomerResponse`), so nothing leaks. Keep it that way; never return an entity.
 
-### 1.5 User lookups
+### 1.4 User lookups
 
 `customer/application/CustomerRepository.java` — add:
 
@@ -305,18 +287,93 @@ records (`CustomerResponse`), so nothing leaks. Keep it that way; never return a
   }
 ```
 
-### 1.6 Flyway test
+### 1.5 `customer/application/UserServiceImpl.java`
 
-`src/test/java/com/example/payment/PaymentApplicationTests.java`: add `"5"` to `containsExactly(...)`.
+Two changes in `createCustomer`, so `POST /customers` behaves like the migration:
+
+```java
+    if (customerRepository.existsByEmail(normalizedEmail)) {
+      throw new ConflictException("Customer email already exists");
+    }
+    if (customerRepository.existsByPhoneNumber(phoneNumber)) {
+      throw new ConflictException("Customer phone number already exists");
+    }
+
+    UserEntity customer = new UserEntity();
+    applyChanges(customer, firstName, lastName, normalizedEmail, phoneNumber);
+    customer.getRoles().add(Role.SHOPPER);
+    return CustomerView.from(customerRepository.save(customer));
+```
+
+Import `com.example.payment.customer.domain.Role`.
+
+- **Phone check:** the phone is unique now. Without the check a duplicate still fails at the database
+  (`uk_users_phone_number` → generic 409 "Request conflicts with existing data"); with it the client
+  gets a clear message, the same as for email.
+- **`SHOPPER` role:** V5 made every existing user a shopper. A customer created after V5 would have
+  **no role at all** and later get 403 on every shopper endpoint.
+
+### 1.6 Tests
+
+**a. Flyway test** — `src/test/java/com/example/payment/PaymentApplicationTests.java`:
+
+```java
+        .containsExactly("1", "2", "3", "4", "5");
+```
+
+**b. The test users must not share a phone.** Both integration tests create their customer with the
+same phone `'0900000000'`. `PaymentExecutorKafkaIntegrationTest` has two test methods in one
+database, so after V5 the second insert fails with
+`duplicate key value violates unique constraint "uk_users_phone_number"`. A test user needs no
+phone (the column is optional now), so drop it from the insert in **both**
+`PaymentExecutorKafkaIntegrationTest.createPayment` and `PaymentFailureHandlingIntegrationTest.createPayment`:
+
+```java
+            insert into users (first_name, last_name, email, created_at, updated_at)
+            values ('Test', 'User', ?, now(), now()) returning id
+```
+
+(The email is already unique per call: `UUID + "@example.com"`.)
 
 ### ✅ Stage 1 check
 
-Stage 1 alone does not start cleanly yet, because the security starter wants a `JwtDecoder` bean
-that Stage 2 creates. Do Stage 2, then run the check there.
+```powershell
+.\mvnw.cmd spotless:apply
+.\mvnw.cmd test        # Docker must be running: 26 green
+```
+
+What it proves: Flyway applies V5 on a fresh database, Hibernate's `ddl-auto=validate` accepts the
+new `UserEntity` (roles table, status, lockout fields), and the payment flow still works.
+
+Commit suggestion: `feat(backend): add identity tables and user roles (V5)`.
 
 ---
 
 # Stage 2 — Lock everything, open what is public
+
+### 2.0 `pom.xml`
+
+Add inside `<dependencies>`:
+
+```xml
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+```
+
+- The first one brings Spring Security **and** the JWT library (Nimbus). "Resource server" is
+  Spring's name for "an API that accepts bearer tokens".
+- Spring Boot 4 renamed this starter. Guides for Boot 3 say `spring-boot-starter-oauth2-resource-server`
+  (still published in 4.1 but marked deprecated).
+
+⚠️ The moment this dependency is on the classpath, **every endpoint needs a login** and the app wants
+a `JwtDecoder` bean. Do the rest of Stage 2 before you run the app or the tests again.
 
 ### 2.1 Settings
 

@@ -6,7 +6,7 @@ What is finished: [`DONE.md`](DONE.md). Roadmap with acceptance criteria: [`kafk
 
 | # | Task | Guide | Status |
 | --- | --- | --- | --- |
-| 1 | JWT login, refresh tokens, Google sign-in, roles (migration V5) | [`security-auth-guide.md`](security-auth-guide.md) | next |
+| 1 | JWT login, refresh tokens, Google sign-in, roles (migration V5) | [`security-auth-guide.md`](security-auth-guide.md) | in progress: Stage 1 verified on a copy (26/26), ready to build |
 | 2 | OTP on register / password reset, rate limiting (Redis) | [`redis-otp-rate-limit-guide.md`](redis-otp-rate-limit-guide.md) | after 1 |
 | 3 | Operations: metrics, tracing, DLT replay tool, reconciliation attempt counter, alerts, health indicators | roadmap Task 6 (no guide yet) | pending |
 | 4 | Event contracts: versioned envelope, schema tests, topic ownership | roadmap Task 3 (no guide yet) | pending |
