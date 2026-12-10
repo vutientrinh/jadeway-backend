@@ -21,4 +21,12 @@ public interface JpaDataUserRepository extends JpaRepository<UserEntity, Long> {
   boolean existsByEmail(String email);
 
   boolean existsByEmailAndIdNot(String email, Long id);
+
+  @Query("select u from UserEntity u where u.phoneNumber = :phone and u.isActive = true")
+  Optional<UserEntity> findActiveByPhoneNumber(@Param("phone") String phone);
+
+  @Query("select u from UserEntity u where u.email = :email and u.isActive = true")
+  Optional<UserEntity> findActiveByEmail(@Param("email") String email);
+
+  boolean existsByPhoneNumber(String phoneNumber);
 }

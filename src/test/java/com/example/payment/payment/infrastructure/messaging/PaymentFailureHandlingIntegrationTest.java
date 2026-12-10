@@ -103,8 +103,8 @@ class PaymentFailureHandlingIntegrationTest {
     Long customerId =
         jdbcTemplate.queryForObject(
             """
-                      insert into users ( first_name, last_name, email, phone_number, created_at, updated_at)
-                      values ('Test', 'User',?,'0900000000', now(), now()) returning id
+                      insert into users ( first_name, last_name, email, created_at, updated_at)
+                      values ('Test', 'User',?, now(), now()) returning id
 
 
                       """,

@@ -14,4 +14,10 @@ public interface CustomerRepository {
   boolean existsByEmail(String email);
 
   UserEntity save(UserEntity customer);
+
+  Optional<UserEntity> findByPhoneNumber(String phoneNumber);
+
+  Optional<UserEntity> findByEmail(String email);
+
+  boolean existsByPhoneNumber(String phoneNumber);
 }

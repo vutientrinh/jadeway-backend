@@ -36,4 +36,19 @@ public class JpaUserRepository implements CustomerRepository {
   public UserEntity save(UserEntity customer) {
     return jpaDataUserRepository.save(customer);
   }
+
+  @Override
+  public Optional<UserEntity> findByPhoneNumber(String phoneNumber) {
+    return jpaDataUserRepository.findActiveByPhoneNumber(phoneNumber);
+  }
+
+  @Override
+  public Optional<UserEntity> findByEmail(String email) {
+    return jpaDataUserRepository.findActiveByEmail(email);
+  }
+
+  @Override
+  public boolean existsByPhoneNumber(String phoneNumber) {
+    return jpaDataUserRepository.existsByPhoneNumber(phoneNumber);
+  }
 }

@@ -1,6 +1,7 @@
 package com.example.payment.customer.application;
 
 import com.example.payment.customer.application.dto.CustomerView;
+import com.example.payment.customer.domain.Role;
 import com.example.payment.customer.domain.UserEntity;
 import com.example.payment.shared.application.ConflictException;
 import com.example.payment.shared.application.ResourceNotFoundException;
@@ -35,9 +36,13 @@ public class UserServiceImpl implements UserService {
     if (customerRepository.existsByEmail(normalizedEmail)) {
       throw new ConflictException("Customer email already exists");
     }
+    if (customerRepository.existsByPhoneNumber(phoneNumber)) {
+      throw new ConflictException("Customer phone number already exists");
+    }
 
     UserEntity customer = new UserEntity();
     applyChanges(customer, firstName, lastName, normalizedEmail, phoneNumber);
+    customer.getRoles().add(Role.SHOPPER);
     return CustomerView.from(customerRepository.save(customer));
   }
 
