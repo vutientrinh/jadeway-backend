@@ -53,7 +53,7 @@ Payment executor consumer
 
 **Implemented:**
 
-- `V1__baseline_domain.sql`: `users`, `products`, `orders`, `order_items`, `payments` (unique `payments.order_id` = one payment per order). `orders.currency` is copied as `NUMERIC` to match the current entity; it is fixed in a later migration (Task 1 follow-up).
+- `V1__baseline_domain.sql`: `users`, `products`, `orders`, `order_items`, `payments` (unique `payments.order_id` = one payment per order). Rewritten in step A (2026-12-10): UUID keys, `TIMESTAMPTZ`, `NUMERIC(19,0)`, `orders.currency CHAR(3)` (G1, G5, G32).
 - `V2__outbox_events.sql`: outbox table with partial indexes for pending rows and expired leases.
 - `V3__consumed_events.sql`: inbox table, unique `(consumer_name, event_id)`.
 - `ddl-auto=validate` in `application.properties` and `docker-compose.yml`; no `baseline-on-migrate`.
@@ -86,9 +86,9 @@ Payment executor consumer
 **Follow-up hardening:**
 
 - Replace the application-level `existsByOrderId` check with a database-constraint-aware conflict path. The unique payment-to-order constraint remains the final protection under concurrent requests.
-- Add an API idempotency key and a unique constraint, e.g. `(merchant_id, idempotency_key)`, before accepting public payment creation requests.
+- Add an API idempotency key before accepting public payment creation requests: see `plan/api-contract.md` item 7 (G34, built in B0b).
 - Add optimistic locking (`@Version`) to `PaymentEntity` and likely `OrderEntity` before concurrent executor/reconciliation updates.
-- Define the canonical money representation. `OrderEntity.currency` is currently `BigDecimal`; use a currency code type/string and ensure amount/scale rules are explicit.
+- Money representation: decided (G5). Step A stores `NUMERIC(19,0)` and `currency CHAR(3)`; the API sends money as a JSON string (Scalar guide stage 0).
 
 **Acceptance criteria:** payment, order status change, and outbox row commit or roll back together in a PostgreSQL integration test.
 

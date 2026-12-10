@@ -1,8 +1,10 @@
 # Redis guide — OTP codes and rate limiting (backend)
 
+> **Updated 2026-12-10** (BA TASK-056): user ids are `UUID` (G1), times `Instant` (G32), every path is under `/api` (G2), the OTP header is switched on by **profile** (`dev`, `demo`) instead of a compose flag, and idempotency lives in Postgres (G34), not Redis.
+
 > **When to do this:** after `security-auth-guide.md` is finished (it builds on that code).
 > **You get:** the SMS-code step the frontend already expects on register, forgot/reset password,
-> a limit on how many codes one phone can request, and a request limit on `/auth/*`.
+> a limit on how many codes one phone can request, and a request limit on `/api/auth/*`.
 > **Status of this code:** written against your code base and the security guide, not compiled.
 > Each stage ends with a check.
 
@@ -27,7 +29,9 @@ and counters. Never money, orders, or the outbox.
 | `otp:{otpId}` | JSON: user id, purpose, hash of the code, resend time, expiry | 5 min | one pending verification |
 | `otp:{otpId}:attempts` | counter | 5 min | wrong guesses on that code |
 | `otp:sends:{userId}` | counter | 1 hour | codes sent to one user |
-| `rl:auth:{ip}` | counter | 1 min | requests to `/auth/*` from one address |
+| `rl:auth:{ip}` | counter | 1 min | requests to `/api/auth/*` from one address |
+
+Key rule (T3): **one short prefix per use, and every key has a TTL**. No key without an expiry ever goes into Redis.
 
 ### The contract (already used by web and mobile, from `frontend/src/mocks/banking.ts`)
 
@@ -40,8 +44,8 @@ and counters. Never money, orders, or the outbox.
 | `POST /auth/password/reset` | `{otpId, code, newPassword}` | 204 |
 
 Rules: a code lives 5 minutes, can be resent after 60 seconds, and dies after 5 wrong guesses.
-Wrong or expired code → 422. In local development the code comes back in the `X-Mock-OTP`
-response header, which the frontend already shows as a toast.
+Wrong or expired code → 422. With profile `dev` (your machine) or `demo` (the VPS, decision G35) the code comes back in the `X-Mock-OTP`
+response header, which web and app already show as a toast. Profile `prod` refuses to start with it on.
 
 Two deliberate differences from the mock:
 
@@ -58,7 +62,7 @@ Two deliberate differences from the mock:
 | 3 | OTP: store, service, fake SMS sender | unit tests with a fake store |
 | 4 | Register → verify → resend | curl |
 | 5 | Forgot / reset password | curl |
-| 6 | Request limit on `/auth/*` | 21st request in a minute → 429 |
+| 6 | Request limit on `/api/auth/*` | 21st request in a minute → 429 |
 
 Paths are relative to `src/main/java/com/example/payment/` unless they start with `src/`, `pom` or `docker`.
 
@@ -92,7 +96,7 @@ In `payment-local`:
 ```yaml
     environment:
       SPRING_DATA_REDIS_HOST: payment-redis
-      OTP_EXPOSE_CODE: "true"          # local only: returns the code in the X-Mock-OTP header
+      SPRING_PROFILES_ACTIVE: dev      # dev profile: the code comes back in the X-Mock-OTP header
     depends_on:
       payment-redis:
         condition: service_healthy
@@ -128,11 +132,55 @@ payment.security.otp.ttl=5m
 payment.security.otp.resend-delay=60s
 payment.security.otp.max-attempts=5
 payment.security.otp.max-sends-per-hour=5
-# NEVER true in production: it returns the code to the caller.
-payment.security.otp.expose-code=${OTP_EXPOSE_CODE:false}
+# Off by default. Profiles dev and demo turn it on (files below); prod refuses to start with it on.
+payment.security.otp.expose-code=false
 
 # --- Rate limit ---
 payment.security.rate-limit.auth-requests-per-minute=20
+```
+
+`src/main/resources/application-dev.properties` (new; your machine and the local compose):
+
+```properties
+payment.security.otp.expose-code=true
+```
+
+`src/main/resources/application-demo.properties` (new; the VPS from T2, decision G35):
+
+```properties
+# Demo server: no real SMS, so testers read the code from the X-Mock-OTP header.
+payment.security.otp.expose-code=true
+```
+
+For `.\mvnw.cmd spring-boot:run`, pass the profile: `.\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"`.
+
+`shared/security/ProdSafetyCheck.java`: prod must never hand out codes.
+
+```java
+package com.example.payment.shared.security;
+
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+
+/** Stops a prod start when a demo-only switch is on. T2 adds more checks here (JWT secret, dev endpoints). */
+@Component
+@Profile("prod")
+public class ProdSafetyCheck implements ApplicationRunner {
+  private final IdentityProperties properties;
+
+  public ProdSafetyCheck(IdentityProperties properties) {
+    this.properties = properties;
+  }
+
+  @Override
+  public void run(ApplicationArguments args) {
+    if (properties.getOtp().isExposeCode()) {
+      throw new IllegalStateException("payment.security.otp.expose-code must be false in prod");
+    }
+  }
+}
 ```
 
 ### 1.4 Settings class
@@ -399,9 +447,11 @@ public enum OtpPurpose {
 ```java
 package com.example.payment.identity.application.otp;
 
+import java.util.UUID;
+
 /** Times are epoch milliseconds so the JSON stays trivial. The code itself is never stored. */
 public record StoredOtp(
-    Long userId, OtpPurpose purpose, String codeHash, long resendAvailableAtMs, long expiresAtMs) {}
+    UUID userId, OtpPurpose purpose, String codeHash, long resendAvailableAtMs, long expiresAtMs) {}
 ```
 
 `identity/application/otp/OtpChallenge.java` — what the service hands back:
@@ -606,7 +656,7 @@ public class OtpService {
   }
 
   /** Returns the user id when the code is right. A code works once. */
-  public Long verify(String otpId, String code, OtpPurpose expectedPurpose) {
+  public UUID verify(String otpId, String code, OtpPurpose expectedPurpose) {
     StoredOtp otp =
         store
             .find(otpId)
@@ -858,7 +908,7 @@ Replace `register` and add the other two (imports: `OtpChallenge`, `OtpPurpose`,
 
   @Override
   public AuthResult verifyRegistration(String otpId, String code) {
-    Long userId = otpService.verify(otpId, code, OtpPurpose.REGISTER);
+    UUID userId = otpService.verify(otpId, code, OtpPurpose.REGISTER);
     UserEntity user =
         userRepository
             .findById(userId)
@@ -959,7 +1009,7 @@ public record OtpChallengeResponse(String otpId, String resendAvailableAt, Strin
 ### ✅ Stage 4 check (Git Bash)
 
 ```bash
-API=http://localhost:8081
+API=http://localhost:8081/api
 curl -s -i -X POST $API/auth/register -H 'Content-Type: application/json' \
   -d '{"phone":"0900000002","password":"secret-123"}'
 # 200, header  X-Mock-OTP: 482913 , body {"otpId":"...","resendAvailableAt":"...","expiresAt":"..."}
@@ -1003,7 +1053,7 @@ knows the old password.
 `identity/application/RefreshTokenRepository.java` — add:
 
 ```java
-  void revokeAllForUser(Long userId, LocalDateTime now);
+  void revokeAllForUser(UUID userId, Instant now);
 ```
 
 `identity/infrastructure/repository/JpaDataRefreshTokenRepository.java` — add:
@@ -1013,14 +1063,14 @@ knows the old password.
   @Query(
       "update RefreshTokenEntity t set t.revokedAt = :now "
           + "where t.userId = :userId and t.revokedAt is null")
-  int revokeAllForUser(@Param("userId") Long userId, @Param("now") LocalDateTime now);
+  int revokeAllForUser(@Param("userId") UUID userId, @Param("now") Instant now);
 ```
 
 `identity/infrastructure/repository/JpaRefreshTokenRepository.java` — add:
 
 ```java
   @Override
-  public void revokeAllForUser(Long userId, LocalDateTime now) {
+  public void revokeAllForUser(UUID userId, Instant now) {
     jpaDataRefreshTokenRepository.revokeAllForUser(userId, now);
   }
 ```
@@ -1029,8 +1079,8 @@ knows the old password.
 
 ```java
   /** Password reset or account takeover: end every login of this user. */
-  public void revokeAllForUser(Long userId) {
-    refreshTokenRepository.revokeAllForUser(userId, LocalDateTime.now());
+  public void revokeAllForUser(UUID userId) {
+    refreshTokenRepository.revokeAllForUser(userId, Instant.now());
   }
 ```
 
@@ -1059,7 +1109,7 @@ knows the old password.
 
   @Override
   public void resetPassword(String otpId, String code, String newPassword) {
-    Long userId = otpService.verify(otpId, code, OtpPurpose.RESET_PASSWORD);
+    UUID userId = otpService.verify(otpId, code, OtpPurpose.RESET_PASSWORD);
     UserEntity user =
         userRepository
             .findById(userId)
@@ -1131,12 +1181,11 @@ curl -s -i -X POST $API/auth/password/reset -H 'Content-Type: application/json' 
 Then: login with the old password → 401; with the new one → 200; an old refresh token on
 `/auth/refresh` → 401.
 
-In local mode the unknown phone has no `X-Mock-OTP` header, which does reveal the difference. That
-only happens with `OTP_EXPOSE_CODE=true`; in production both answers are identical.
+With profile `dev` or `demo` the unknown phone has no `X-Mock-OTP` header, which does reveal the difference. In `prod` both answers are identical.
 
 ---
 
-# Stage 6 — Limit requests to `/auth/*`
+# Stage 6 — Limit requests to `/api/auth/*`
 
 Lockout (security guide) protects **one account** from many guesses. This protects **all accounts**
 from one attacker trying a common password on thousands of phone numbers.
@@ -1176,7 +1225,7 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
 
   @Override
   protected boolean shouldNotFilter(HttpServletRequest request) {
-    return !request.getRequestURI().startsWith("/auth/");
+    return !request.getRequestURI().startsWith("/api/auth/"); // the full path, prefix included
   }
 
   @Override
@@ -1232,7 +1281,7 @@ This is the question to ask for every future Redis feature, before writing the c
 `getRemoteAddr()` is the address of whoever connected to the app. Locally that is you. Behind a
 load balancer or reverse proxy it is the **proxy**, so every user would share one counter. When you
 deploy behind one, set `server.forward-headers-strategy=native` so Spring reads the real address
-from `X-Forwarded-For`, and make sure only your proxy can set that header.
+from `X-Forwarded-For`, and make sure only your proxy can set that header. On the VPS (T2) that proxy is Caddy: it sets `X-Forwarded-For` itself, and the backend port is not published, so nobody can reach the app around it.
 
 ### ✅ Stage 6 check
 
@@ -1269,9 +1318,9 @@ docker compose start payment-redis
 - [ ] Resend before 60 s → 429; 6th code in an hour → 429
 - [ ] Forgot password answers the same for known and unknown phones
 - [ ] Reset password signs out every device (old refresh tokens → 401)
-- [ ] 21st `/auth/*` request in a minute → 429 with `Retry-After`
+- [ ] 21st `/api/auth/*` request in a minute → 429 with `Retry-After`
 - [ ] Redis stopped: login works, register returns 503
-- [ ] `OTP_EXPOSE_CODE` is `true` only in the local compose file; no code appears in any log line
+- [ ] The code is exposed only with profile `dev` or `demo`; `prod` refuses to start with it on; no code appears in any log line
 - [ ] Register and forgot-password work from the real web frontend
 
 ## Not in this guide (next Redis uses)
@@ -1280,7 +1329,7 @@ docker compose start payment-redis
 |---|---|
 | OTP on login from a new device (`otpRequired: true`) | Needs a device list first (IAM-06). `OtpPurpose.LOGIN` + the same `OtpService` |
 | Step-up OTP for transfers above 2,000,000 ₫ | With the wallet backend (IAM-07). Same `OtpService`, purpose `TRANSFER` |
-| Idempotency keys on `POST /payments`, top-up, transfer | With the payment/wallet APIs. Key `idem:{userId}:{key}` → stored response, 24 h TTL |
+| Sim SMS inbox (`sms_messages` table, G7) | B1b: a second `OtpSender` that also writes the message to Postgres, so the demo can show an SMS inbox. Until then the header is enough |
 | Access-token denylist / "user suspended" flag | Makes logout and bans instant instead of "within 15 minutes" |
 | Cache for products and categories, cart | With the marketplace backend (P2) |
 | Move login lockout counters from `users` to Redis | Optional. Saves a DB write per wrong password |
