@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# A new push to the same PR cancels the old run; runs on main always finish.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Least privilege by default; the job below adds only what the test report needs.
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      checks: write # mikepenz/action-junit-report publishes a check run
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      # mvnw is stored without the executable bit (100644); fix it once in git with
+      # `git update-index --chmod=+x mvnw`, then this step can go.
+      - name: Make Maven wrapper executable
+        run: chmod +x mvnw
+
+      # Same gate as README / AGENTS.md. Spotless is not bound to a Maven phase, so `verify` alone skips it.
+      - name: Check formatting (Spotless)
+        run: ./mvnw -B -ntp spotless:check
+
+      # Unit + Testcontainers tests (Postgres, Kafka) on the Docker engine that ubuntu-latest provides.
+      - name: Build and test
+        run: ./mvnw -B -ntp verify
+
+      - name: Publish test report
+        if: ${{ !cancelled() }}
+        uses: mikepenz/action-junit-report@v5
+        with:
+          report_paths: "**/target/surefire-reports/TEST-*.xml"
+          include_passed: false
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+          retention-days: 7
