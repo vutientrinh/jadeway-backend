@@ -2,7 +2,7 @@
 
 > Source: BA analysis TASK-054 (2026-12-09), reviewed by the Lead. Plan index: [`../README.md`](../README.md).
 
-1. **Path base `/api`** (decision G2). Same paths as [api-inventory](api-inventory.md), no version segment. Mechanism: `WebMvcConfigurer.configurePathMatch(c -> c.addPathPrefix("/api", HandlerTypePredicate.forBasePackage("com.example.payment")))` (auth guide stage 2.4). Actuator, `/v3/api-docs` and `/scalar` stay at the root.
+1. **Path base `/api`** (decision G2). Same paths as [api-inventory](api-inventory.md), no version segment. Mechanism: `WebMvcConfigurer.configurePathMatch(c -> c.addPathPrefix("/api", HandlerTypePredicate.forBasePackage("com.example.jadeway")))` (auth guide stage 2.4). Actuator, `/v3/api-docs` and `/scalar` stay at the root.
 2. **Errors:** `application/problem+json` `{type,title,status,detail,fieldErrors?:[{field,message}]}`; the clients show `detail`. Status table in G4. `fieldErrors` only for 400 bean validation (legacy forms) — domain rules are 422 with `detail` only.
 3. **Pagination:** query `page` (0-based), `size` (default 20, max 100), response `{content,page,size,totalElements,totalPages}`. Wallet transactions add `summary{totalIn,totalOut}` over the filtered completed rows (not only the page). Sort: admin lists accept `sort=field,dir`.
 4. **Money:** whole-VND **string**, no decimals, never a JSON number (decision G5). Percentages (`ratePercent`) are numbers with 1 decimal in the mock — keep as number, document.

@@ -67,7 +67,38 @@ the web/mobile apps have no Google button. That is a scope addition for the Lead
 | 6 | Google sign-in | Google token → our tokens |
 | 7 | Tests | `mvnw test` |
 
-Paths are relative to `src/main/java/com/example/payment/` unless they start with `src/` or `pom`.
+Paths are relative to the **base package folder** `src/main/java/com/example/jadeway/` (the folder
+that holds `JadewayBackendApplication.java`) unless they start with `src/` or `pom`.
+
+> ⚠️ **Renamed 2026-12-21:** the base package was `com.example.payment` (same name as the payment
+> module, which caused `payment/payment/identity` by mistake). It is now `com.example.jadeway`, and the
+> main class is `JadewayBackendApplication`. In this guide `identity/...` means
+> `com/example/jadeway/identity/...`, a sibling of `customer/` and `payment/`, **never** inside
+> `payment/`. `shared/...` is the top-level `shared/` that already holds `ConflictException`.
+
+Where every file of this guide goes:
+
+```text
+src/main/java/com/example/jadeway/          ← base package (JadewayBackendApplication.java)
+├── customer/        Role, UserStatus, UserEntity, user lookups (stage 1)
+├── identity/        NEW module (stages 3–6): login, register, tokens, Google
+│   ├── api/                 AuthController, MeController, AdminUserController, request/, response/
+│   ├── application/         AuthService(Impl), RefreshTokenService, ports, dto/
+│   ├── domain/              RefreshTokenEntity, SocialIdentityEntity
+│   └── infrastructure/      BootstrapAdminRunner, security/ (JWT issuer, Google verifier), repository/
+├── order/  payment/  product/                ← existing modules: no security files go in here
+└── shared/
+    ├── api/             ApiPathConfiguration, ApiExceptionHandler
+    ├── application/     InvalidCredentialsException, LoginLockedException (next to ConflictException)
+    └── security/        SecurityConfiguration, IdentityProperties, ProblemDetailSecurityHandler, CurrentUser
+```
+
+**Why security sits in `shared/`, not in each module.** `customer`, `product`, `order`, `payment`
+and `identity` are modules of **one** Spring Boot app, so there is **one** security filter chain.
+It checks every HTTP request before any controller runs, whatever module the controller is in.
+The URL rules in `SecurityConfiguration` (stage 2.3) cover all modules, and
+`anyRequest().authenticated()` locks every endpoint not listed. `identity` only **issues** tokens;
+`shared/security` **checks** them for everybody.
 
 ---
 
@@ -88,7 +119,7 @@ Why the refresh token is stored as a hash: if someone reads the table, they stil
 `customer/domain/Role.java`
 
 ```java
-package com.example.payment.customer.domain;
+package com.example.jadeway.customer.domain;
 
 public enum Role {
   SHOPPER,
@@ -103,7 +134,7 @@ public enum Role {
 `customer/domain/UserStatus.java`
 
 ```java
-package com.example.payment.customer.domain;
+package com.example.jadeway.customer.domain;
 
 public enum UserStatus {
   ACTIVE,
@@ -114,9 +145,9 @@ public enum UserStatus {
 ### 1.3 `customer/domain/UserEntity.java` (replace)
 
 ```java
-package com.example.payment.customer.domain;
+package com.example.jadeway.customer.domain;
 
-import com.example.payment.shared.domain.BaseEntity;
+import com.example.jadeway.shared.domain.BaseEntity;
 import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
@@ -257,7 +288,7 @@ Two changes in `createCustomer`, so `POST /customers` behaves like the migration
     return CustomerView.from(customerRepository.save(customer));
 ```
 
-Import `com.example.payment.customer.domain.Role`.
+Import `com.example.jadeway.customer.domain.Role`.
 
 - **Phone check:** the phone is unique now. Without the check a duplicate still fails at the database
   (`uk_users_phone_number` → generic 409 "Request conflicts with existing data"); with it the client
@@ -267,7 +298,7 @@ Import `com.example.payment.customer.domain.Role`.
 
 ### 1.6 Tests
 
-**a. Flyway test** — `src/test/java/com/example/payment/PaymentApplicationTests.java`:
+**a. Flyway test** — `src/test/java/com/example/jadeway/JadewayBackendApplicationTests.java`:
 
 ```java
         .containsExactly("1", "2", "3", "4", "5");
@@ -350,7 +381,7 @@ payment.security.bootstrap-admin.password=${BOOTSTRAP_ADMIN_PASSWORD:}
 `shared/security/IdentityProperties.java`
 
 ```java
-package com.example.payment.shared.security;
+package com.example.jadeway.shared.security;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -420,7 +451,7 @@ like your other errors.
 `shared/security/ProblemDetailSecurityHandler.java`
 
 ```java
-package com.example.payment.shared.security;
+package com.example.jadeway.shared.security;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -480,7 +511,7 @@ an attacker.
 `shared/security/SecurityConfiguration.java`
 
 ```java
-package com.example.payment.shared.security;
+package com.example.jadeway.shared.security;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import java.nio.charset.StandardCharsets;
@@ -613,7 +644,7 @@ How to read the rules:
 `shared/api/ApiPathConfiguration.java`
 
 ```java
-package com.example.payment.shared.api;
+package com.example.jadeway.shared.api;
 
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.method.HandlerTypePredicate;
@@ -625,7 +656,7 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class ApiPathConfiguration implements WebMvcConfigurer {
   @Override
   public void configurePathMatch(PathMatchConfigurer configurer) {
-    configurer.addPathPrefix("/api", HandlerTypePredicate.forBasePackage("com.example.payment"));
+    configurer.addPathPrefix("/api", HandlerTypePredicate.forBasePackage("com.example.jadeway"));
   }
 }
 ```
@@ -638,7 +669,7 @@ Why this way and not the other two you will find online:
 |---|---|
 | `server.servlet.context-path=/api` or `spring.mvc.servlet.path=/api` | Moves **everything**, actuator included: the compose healthcheck `curl …/actuator/health` fails |
 | `addPathPrefix("/api", HandlerTypePredicate.forAnnotation(RestController.class))` | springdoc's own `OpenApiWebMvcResource` is a `@RestController` too, so the spec moves to `/api/v3/api-docs` and Scalar cannot find it |
-| `forBasePackage("com.example.payment")` (this guide) | Only our classes move |
+| `forBasePackage("com.example.jadeway")` (this guide) | Only our classes move |
 
 ### ✅ Stage 2 check
 
@@ -654,10 +685,10 @@ curl.exe -i http://localhost:8081/actuator/health    # 200, still at the root
 
 | Problem | Cause |
 |---|---|
-| `No qualifying bean of type JwtDecoder` | `SecurityConfiguration` is not under `com.example.payment` or lacks `@Configuration` |
+| `No qualifying bean of type JwtDecoder` | `SecurityConfiguration` is not under `com.example.jadeway` or lacks `@Configuration` |
 | `secret must be at least 32 characters` | the property line in 2.1 is missing or `JWT_SECRET` is too short |
 | Everything returns 401, even `/api/product` | rule order changed, a matcher lacks `/api`, or the path has no leading `/` |
-| `/api/orders` is 404 | `ApiPathConfiguration` is missing or not under `com.example.payment` |
+| `/api/orders` is 404 | `ApiPathConfiguration` is missing or not under `com.example.jadeway` |
 | `/actuator/health` is 404 | you used `servlet.path`/`context-path` instead of stage 2.4 |
 | Schema-validation error on `users` | step A not done, or V5 file name wrong (two underscores) |
 
@@ -665,14 +696,20 @@ curl.exe -i http://localhost:8081/actuator/health    # 200, still at the root
 
 # Stage 3 — Token code
 
-New module: `identity/` with the same layers as `payment/` (`api`, `application`, `domain`, `infrastructure`).
+New module `identity/` at `src/main/java/com/example/jadeway/identity/`, **next to** `customer/`
+and `payment/`, not inside `payment/` (see the folder tree at the top). It has the usual four layers:
+`api`, `application`, `domain`, `infrastructure`. Package lines start with
+`com.example.jadeway.identity`.
 
 ### 3.1 Two exceptions
+
+Both go in the existing top-level `shared/application/` (next to `ConflictException`), not in
+`identity/`: `ApiExceptionHandler` in `shared/api` maps them, and `shared` must not depend on a module.
 
 `shared/application/InvalidCredentialsException.java`
 
 ```java
-package com.example.payment.shared.application;
+package com.example.jadeway.shared.application;
 
 /** Becomes HTTP 401. Keep the message vague: never say WHICH part was wrong. */
 public class InvalidCredentialsException extends RuntimeException {
@@ -685,7 +722,7 @@ public class InvalidCredentialsException extends RuntimeException {
 `shared/application/LoginLockedException.java`
 
 ```java
-package com.example.payment.shared.application;
+package com.example.jadeway.shared.application;
 
 /** Becomes HTTP 423. */
 public class LoginLockedException extends RuntimeException {
@@ -718,9 +755,9 @@ into a 500.
 Port — `identity/application/AccessTokenIssuer.java`
 
 ```java
-package com.example.payment.identity.application;
+package com.example.jadeway.identity.application;
 
-import com.example.payment.customer.domain.UserEntity;
+import com.example.jadeway.customer.domain.UserEntity;
 
 public interface AccessTokenIssuer {
   String issue(UserEntity user);
@@ -730,11 +767,11 @@ public interface AccessTokenIssuer {
 Implementation — `identity/infrastructure/security/JwtAccessTokenIssuer.java`
 
 ```java
-package com.example.payment.identity.infrastructure.security;
+package com.example.jadeway.identity.infrastructure.security;
 
-import com.example.payment.customer.domain.UserEntity;
-import com.example.payment.identity.application.AccessTokenIssuer;
-import com.example.payment.shared.security.IdentityProperties;
+import com.example.jadeway.customer.domain.UserEntity;
+import com.example.jadeway.identity.application.AccessTokenIssuer;
+import com.example.jadeway.shared.security.IdentityProperties;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -777,7 +814,7 @@ id and roles in it. Never a phone, email or balance.
 `identity/domain/RefreshTokenEntity.java`
 
 ```java
-package com.example.payment.identity.domain;
+package com.example.jadeway.identity.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -844,9 +881,9 @@ public class RefreshTokenEntity {
 Port — `identity/application/RefreshTokenRepository.java`
 
 ```java
-package com.example.payment.identity.application;
+package com.example.jadeway.identity.application;
 
-import com.example.payment.identity.domain.RefreshTokenEntity;
+import com.example.jadeway.identity.domain.RefreshTokenEntity;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -864,9 +901,9 @@ public interface RefreshTokenRepository {
 `identity/infrastructure/repository/JpaDataRefreshTokenRepository.java`
 
 ```java
-package com.example.payment.identity.infrastructure.repository;
+package com.example.jadeway.identity.infrastructure.repository;
 
-import com.example.payment.identity.domain.RefreshTokenEntity;
+import com.example.jadeway.identity.domain.RefreshTokenEntity;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -889,10 +926,10 @@ public interface JpaDataRefreshTokenRepository extends JpaRepository<RefreshToke
 `identity/infrastructure/repository/JpaRefreshTokenRepository.java`
 
 ```java
-package com.example.payment.identity.infrastructure.repository;
+package com.example.jadeway.identity.infrastructure.repository;
 
-import com.example.payment.identity.application.RefreshTokenRepository;
-import com.example.payment.identity.domain.RefreshTokenEntity;
+import com.example.jadeway.identity.application.RefreshTokenRepository;
+import com.example.jadeway.identity.domain.RefreshTokenEntity;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -924,11 +961,11 @@ public class JpaRefreshTokenRepository implements RefreshTokenRepository {
 `identity/application/RefreshTokenService.java`
 
 ```java
-package com.example.payment.identity.application;
+package com.example.jadeway.identity.application;
 
-import com.example.payment.identity.domain.RefreshTokenEntity;
-import com.example.payment.shared.application.InvalidCredentialsException;
-import com.example.payment.shared.security.IdentityProperties;
+import com.example.jadeway.identity.domain.RefreshTokenEntity;
+import com.example.jadeway.shared.application.InvalidCredentialsException;
+import com.example.jadeway.shared.security.IdentityProperties;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -1039,11 +1076,11 @@ short and guessable. This token is 256 random bits; nobody can guess it, so a fa
 `identity/application/dto/UserProfile.java`
 
 ```java
-package com.example.payment.identity.application.dto;
+package com.example.jadeway.identity.application.dto;
 
-import com.example.payment.customer.domain.Role;
-import com.example.payment.customer.domain.UserEntity;
-import com.example.payment.customer.domain.UserStatus;
+import com.example.jadeway.customer.domain.Role;
+import com.example.jadeway.customer.domain.UserEntity;
+import com.example.jadeway.customer.domain.UserStatus;
 import java.util.Set;
 import java.util.UUID;
 
@@ -1064,7 +1101,7 @@ public record UserProfile(
 `identity/application/dto/AuthResult.java`
 
 ```java
-package com.example.payment.identity.application.dto;
+package com.example.jadeway.identity.application.dto;
 
 public record AuthResult(String accessToken, String refreshToken, UserProfile user) {}
 ```
@@ -1074,10 +1111,10 @@ public record AuthResult(String accessToken, String refreshToken, UserProfile us
 `identity/application/AuthService.java`
 
 ```java
-package com.example.payment.identity.application;
+package com.example.jadeway.identity.application;
 
-import com.example.payment.identity.application.dto.AuthResult;
-import com.example.payment.identity.application.dto.UserProfile;
+import com.example.jadeway.identity.application.dto.AuthResult;
+import com.example.jadeway.identity.application.dto.UserProfile;
 import java.util.UUID;
 
 public interface AuthService {
@@ -1096,18 +1133,18 @@ public interface AuthService {
 `identity/application/AuthServiceImpl.java`
 
 ```java
-package com.example.payment.identity.application;
+package com.example.jadeway.identity.application;
 
-import com.example.payment.customer.application.CustomerRepository;
-import com.example.payment.customer.domain.Role;
-import com.example.payment.customer.domain.UserEntity;
-import com.example.payment.customer.domain.UserStatus;
-import com.example.payment.identity.application.dto.AuthResult;
-import com.example.payment.identity.application.dto.UserProfile;
-import com.example.payment.shared.application.ConflictException;
-import com.example.payment.shared.application.InvalidCredentialsException;
-import com.example.payment.shared.application.LoginLockedException;
-import com.example.payment.shared.security.IdentityProperties;
+import com.example.jadeway.customer.application.CustomerRepository;
+import com.example.jadeway.customer.domain.Role;
+import com.example.jadeway.customer.domain.UserEntity;
+import com.example.jadeway.customer.domain.UserStatus;
+import com.example.jadeway.identity.application.dto.AuthResult;
+import com.example.jadeway.identity.application.dto.UserProfile;
+import com.example.jadeway.shared.application.ConflictException;
+import com.example.jadeway.shared.application.InvalidCredentialsException;
+import com.example.jadeway.shared.application.LoginLockedException;
+import com.example.jadeway.shared.security.IdentityProperties;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Optional;
@@ -1224,7 +1261,7 @@ Security rules hidden in this class:
 `identity/api/request/RegisterRequest.java`
 
 ```java
-package com.example.payment.identity.api.request;
+package com.example.jadeway.identity.api.request;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -1241,7 +1278,7 @@ public record RegisterRequest(
 `identity/api/request/LoginRequest.java`
 
 ```java
-package com.example.payment.identity.api.request;
+package com.example.jadeway.identity.api.request;
 
 import jakarta.validation.constraints.NotBlank;
 
@@ -1252,7 +1289,7 @@ public record LoginRequest(@NotBlank String login, @NotBlank String password) {}
 `identity/api/request/RefreshTokenRequest.java`
 
 ```java
-package com.example.payment.identity.api.request;
+package com.example.jadeway.identity.api.request;
 
 import jakarta.validation.constraints.NotBlank;
 
@@ -1262,10 +1299,10 @@ public record RefreshTokenRequest(@NotBlank String refreshToken) {}
 `identity/api/response/UserResponse.java`
 
 ```java
-package com.example.payment.identity.api.response;
+package com.example.jadeway.identity.api.response;
 
-import com.example.payment.customer.domain.Role;
-import com.example.payment.identity.application.dto.UserProfile;
+import com.example.jadeway.customer.domain.Role;
+import com.example.jadeway.identity.application.dto.UserProfile;
 import java.util.Set;
 
 /** Same shape as the frontend's {@code User} type. */
@@ -1293,9 +1330,9 @@ public record UserResponse(
 `identity/api/response/TokensResponse.java`
 
 ```java
-package com.example.payment.identity.api.response;
+package com.example.jadeway.identity.api.response;
 
-import com.example.payment.identity.application.dto.AuthResult;
+import com.example.jadeway.identity.application.dto.AuthResult;
 
 public record TokensResponse(String accessToken, String refreshToken, UserResponse user) {
   public static TokensResponse from(AuthResult result) {
@@ -1310,7 +1347,7 @@ public record TokensResponse(String accessToken, String refreshToken, UserRespon
 `shared/security/CurrentUser.java`
 
 ```java
-package com.example.payment.shared.security;
+package com.example.jadeway.shared.security;
 
 import java.util.Set;
 import java.util.UUID;
@@ -1336,13 +1373,13 @@ public record CurrentUser(UUID id, Set<String> roles) {
 `identity/api/AuthController.java`
 
 ```java
-package com.example.payment.identity.api;
+package com.example.jadeway.identity.api;
 
-import com.example.payment.identity.api.request.LoginRequest;
-import com.example.payment.identity.api.request.RefreshTokenRequest;
-import com.example.payment.identity.api.request.RegisterRequest;
-import com.example.payment.identity.api.response.TokensResponse;
-import com.example.payment.identity.application.AuthService;
+import com.example.jadeway.identity.api.request.LoginRequest;
+import com.example.jadeway.identity.api.request.RefreshTokenRequest;
+import com.example.jadeway.identity.api.request.RegisterRequest;
+import com.example.jadeway.identity.api.response.TokensResponse;
+import com.example.jadeway.identity.application.AuthService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -1386,11 +1423,11 @@ public class AuthController {
 `identity/api/MeController.java`
 
 ```java
-package com.example.payment.identity.api;
+package com.example.jadeway.identity.api;
 
-import com.example.payment.identity.api.response.UserResponse;
-import com.example.payment.identity.application.AuthService;
-import com.example.payment.shared.security.CurrentUser;
+import com.example.jadeway.identity.api.response.UserResponse;
+import com.example.jadeway.identity.application.AuthService;
+import com.example.jadeway.shared.security.CurrentUser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -1456,12 +1493,12 @@ variables.
 `identity/infrastructure/BootstrapAdminRunner.java`
 
 ```java
-package com.example.payment.identity.infrastructure;
+package com.example.jadeway.identity.infrastructure;
 
-import com.example.payment.customer.application.CustomerRepository;
-import com.example.payment.customer.domain.Role;
-import com.example.payment.customer.domain.UserEntity;
-import com.example.payment.shared.security.IdentityProperties;
+import com.example.jadeway.customer.application.CustomerRepository;
+import com.example.jadeway.customer.domain.Role;
+import com.example.jadeway.customer.domain.UserEntity;
+import com.example.jadeway.shared.security.IdentityProperties;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.ApplicationArguments;
@@ -1513,7 +1550,7 @@ admin changes a user's roles.
 Add to `AuthService`:
 
 ```java
-  UserProfile setRoles(UUID userId, java.util.Set<com.example.payment.customer.domain.Role> roles);
+  UserProfile setRoles(UUID userId, java.util.Set<com.example.jadeway.customer.domain.Role> roles);
 ```
 
 Add to `AuthServiceImpl` (plus imports for `Set`, `ResourceNotFoundException`):
@@ -1534,9 +1571,9 @@ Add to `AuthServiceImpl` (plus imports for `Set`, `ResourceNotFoundException`):
 `identity/api/request/SetRolesRequest.java`
 
 ```java
-package com.example.payment.identity.api.request;
+package com.example.jadeway.identity.api.request;
 
-import com.example.payment.customer.domain.Role;
+import com.example.jadeway.customer.domain.Role;
 import jakarta.validation.constraints.NotEmpty;
 import java.util.Set;
 
@@ -1546,11 +1583,11 @@ public record SetRolesRequest(@NotEmpty Set<Role> roles) {}
 `identity/api/AdminUserController.java`
 
 ```java
-package com.example.payment.identity.api;
+package com.example.jadeway.identity.api;
 
-import com.example.payment.identity.api.request.SetRolesRequest;
-import com.example.payment.identity.api.response.UserResponse;
-import com.example.payment.identity.application.AuthService;
+import com.example.jadeway.identity.api.request.SetRolesRequest;
+import com.example.jadeway.identity.api.response.UserResponse;
+import com.example.jadeway.identity.application.AuthService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -1676,7 +1713,7 @@ configuration). It is an identifier, not a secret. This flow needs no client sec
 Port — `identity/application/GoogleIdTokenVerifier.java`
 
 ```java
-package com.example.payment.identity.application;
+package com.example.jadeway.identity.application;
 
 public interface GoogleIdTokenVerifier {
   /** Throws InvalidCredentialsException if the token is not a valid Google token for our app. */
@@ -1690,11 +1727,11 @@ public interface GoogleIdTokenVerifier {
 Implementation — `identity/infrastructure/security/NimbusGoogleIdTokenVerifier.java`
 
 ```java
-package com.example.payment.identity.infrastructure.security;
+package com.example.jadeway.identity.infrastructure.security;
 
-import com.example.payment.identity.application.GoogleIdTokenVerifier;
-import com.example.payment.shared.application.InvalidCredentialsException;
-import com.example.payment.shared.security.IdentityProperties;
+import com.example.jadeway.identity.application.GoogleIdTokenVerifier;
+import com.example.jadeway.shared.application.InvalidCredentialsException;
+import com.example.jadeway.shared.security.IdentityProperties;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
@@ -1762,7 +1799,7 @@ public class NimbusGoogleIdTokenVerifier implements GoogleIdTokenVerifier {
 `identity/domain/SocialIdentityEntity.java`
 
 ```java
-package com.example.payment.identity.domain;
+package com.example.jadeway.identity.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -1812,9 +1849,9 @@ public class SocialIdentityEntity {
 Port — `identity/application/SocialIdentityRepository.java`
 
 ```java
-package com.example.payment.identity.application;
+package com.example.jadeway.identity.application;
 
-import com.example.payment.identity.domain.SocialIdentityEntity;
+import com.example.jadeway.identity.domain.SocialIdentityEntity;
 import java.util.Optional;
 
 public interface SocialIdentityRepository {
@@ -1827,9 +1864,9 @@ public interface SocialIdentityRepository {
 `identity/infrastructure/repository/JpaDataSocialIdentityRepository.java`
 
 ```java
-package com.example.payment.identity.infrastructure.repository;
+package com.example.jadeway.identity.infrastructure.repository;
 
-import com.example.payment.identity.domain.SocialIdentityEntity;
+import com.example.jadeway.identity.domain.SocialIdentityEntity;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -1843,10 +1880,10 @@ public interface JpaDataSocialIdentityRepository
 `identity/infrastructure/repository/JpaSocialIdentityRepository.java`
 
 ```java
-package com.example.payment.identity.infrastructure.repository;
+package com.example.jadeway.identity.infrastructure.repository;
 
-import com.example.payment.identity.application.SocialIdentityRepository;
-import com.example.payment.identity.domain.SocialIdentityEntity;
+import com.example.jadeway.identity.application.SocialIdentityRepository;
+import com.example.jadeway.identity.domain.SocialIdentityEntity;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
@@ -1939,7 +1976,7 @@ adds the row in `social_identities` on purpose.
 `identity/api/request/GoogleLoginRequest.java`
 
 ```java
-package com.example.payment.identity.api.request;
+package com.example.jadeway.identity.api.request;
 
 import jakarta.validation.constraints.NotBlank;
 
@@ -1985,10 +2022,10 @@ curl -s -X POST $API/auth/social/google -H 'Content-Type: application/json' \
 
 ### 7.1 Lockout rule (plain unit test)
 
-`src/test/java/com/example/payment/customer/domain/UserEntityTest.java`
+`src/test/java/com/example/jadeway/customer/domain/UserEntityTest.java`
 
 ```java
-package com.example.payment.customer.domain;
+package com.example.jadeway.customer.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -2030,10 +2067,10 @@ class UserEntityTest {
 
 ### 7.2 Refresh-token rotation
 
-`src/test/java/com/example/payment/identity/application/RefreshTokenServiceTest.java`
+`src/test/java/com/example/jadeway/identity/application/RefreshTokenServiceTest.java`
 
 ```java
-package com.example.payment.identity.application;
+package com.example.jadeway.identity.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -2043,9 +2080,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.example.payment.identity.domain.RefreshTokenEntity;
-import com.example.payment.shared.application.InvalidCredentialsException;
-import com.example.payment.shared.security.IdentityProperties;
+import com.example.jadeway.identity.domain.RefreshTokenEntity;
+import com.example.jadeway.shared.application.InvalidCredentialsException;
+import com.example.jadeway.shared.security.IdentityProperties;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
@@ -2126,17 +2163,17 @@ class RefreshTokenServiceTest {
 
 ### 7.3 The rules, through real HTTP handling
 
-`src/test/java/com/example/payment/shared/security/SecurityRulesTest.java`
+`src/test/java/com/example/jadeway/shared/security/SecurityRulesTest.java`
 
 ```java
-package com.example.payment.shared.security;
+package com.example.jadeway.shared.security;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.example.payment.TestcontainersConfiguration;
+import com.example.jadeway.TestcontainersConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
