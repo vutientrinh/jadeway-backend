@@ -15,7 +15,7 @@ A service for managing customers, products, orders, and payments. It stores data
 ## Source structure
 
 ```text
-src/main/java/com/example/payment
+src/main/java/com/example/jadeway
 ├── customer/                         # Customer CRUD
 │   ├── api/                          # HTTP controller, request/response DTOs
 │   ├── application/                  # Use cases and repository ports

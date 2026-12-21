@@ -37,7 +37,7 @@ Postgres 17 has no `uuidv7()` function (it comes in 18). The columns therefore g
 
 ### Why `Instant` + `TIMESTAMPTZ`
 
-`LocalDateTime` has no zone. Today it is UTC only because `PaymentApplication.main` forces the JVM zone. `Instant` is one exact point in time, and `TIMESTAMPTZ` stores exactly that. The bug class "the server ran in another zone" disappears.
+`LocalDateTime` has no zone. Today it is UTC only because `JadewayBackendApplication.main` forces the JVM zone. `Instant` is one exact point in time, and `TIMESTAMPTZ` stores exactly that. The bug class "the server ran in another zone" disappears.
 
 ---
 
@@ -243,7 +243,7 @@ CREATE TABLE social_identities (
 `shared/domain/BaseEntity.java`:
 
 ```java
-package com.example.payment.shared.domain;
+package com.example.jadeway.shared.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Id;
@@ -438,7 +438,7 @@ In JSON, `aggregateId` changes from a number to a string. Keep the event type ve
 
 **Check:** `rg LocalDateTime src/main/java` prints nothing.
 
-You may keep `TimeZone.setDefault(UTC)` in `PaymentApplication`: it does no harm, and logs stay in UTC.
+You may keep `TimeZone.setDefault(UTC)` in `JadewayBackendApplication`: it does no harm, and logs stay in UTC.
 
 ---
 
@@ -450,7 +450,7 @@ On the two `Duration` fields, replace `@NotBlank` with `@NotNull` (`jakarta.vali
 
 ## Stage 7: tests
 
-### `PaymentApplicationTests`
+### `JadewayBackendApplicationTests`
 
 No change. It still expects versions `1`–`5`, and now they apply.
 
@@ -495,7 +495,7 @@ cd C:\WorkSpace\Code\jadeway\backend
 ```
 
 **Done when:**
-- [ ] All tests green (was red at V5). `PaymentApplicationTests` shows V1–V5 applied.
+- [ ] All tests green (was red at V5). `JadewayBackendApplicationTests` shows V1–V5 applied.
 - [ ] `rg "LocalDateTime|Long id|Long>" src/main/java` finds nothing about ids or times. `version` and `retry` are allowed.
 - [ ] `docker compose up -d --build`, then create a customer, product, order and payment with curl:
   - the ids in the JSON are UUID strings that start with the same time prefix;

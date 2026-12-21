@@ -47,7 +47,7 @@ You don't write the spec by hand. springdoc builds it from your code. Annotation
 | 8 | Test + profile rules | `mvnw test` |
 | 9 | Compare the spec with the inventory | a short list in `DONE.md` |
 
-Paths below are relative to `src/main/java/com/example/payment/` unless they start with `src/` or `pom`.
+Paths below are relative to `src/main/java/com/example/jadeway/` unless they start with `src/` or `pom`.
 
 ---
 
@@ -58,7 +58,7 @@ The contract says money is a whole-VND **string** (`"120000"`). JavaScript numbe
 `shared/api/MoneyJsonConfig.java`
 
 ```java
-package com.example.payment.shared.api;
+package com.example.jadeway.shared.api;
 
 import java.math.BigDecimal;
 import org.springframework.context.annotation.Bean;
@@ -140,7 +140,7 @@ springdoc.api-docs.path=/v3/api-docs
 scalar.enabled=${API_DOCS_ENABLED:true}
 scalar.path=/scalar
 # Only document our own code, not actuator or framework endpoints
-springdoc.packages-to-scan=com.example.payment
+springdoc.packages-to-scan=com.example.jadeway
 springdoc.show-actuator=false
 # Stable key order in the JSON, so spec diffs stay small
 springdoc.writer-with-order-by-keys=true
@@ -154,7 +154,7 @@ Open `http://localhost:8081/scalar`: the page loads and lists your controllers. 
 # Stage 3: `shared/api/OpenApiConfig.java`
 
 ```java
-package com.example.payment.shared.api;
+package com.example.jadeway.shared.api;
 
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -285,7 +285,7 @@ Imports:
 springdoc does **not** create a `ProblemDetail` schema from your `@ControllerAdvice`: none of your handlers has `@ResponseStatus`. So the schema is defined here, with the shape of `api-contract.md` item 2.
 
 ```java
-package com.example.payment.shared.api;
+package com.example.jadeway.shared.api;
 
 import io.swagger.v3.oas.models.media.ArraySchema;
 import io.swagger.v3.oas.models.media.Content;
@@ -409,7 +409,7 @@ Import `io.swagger.v3.oas.annotations.security.SecurityRequirements`. Use it on 
 `shared/api/Idempotent.java`:
 
 ```java
-package com.example.payment.shared.api;
+package com.example.jadeway.shared.api;
 
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
@@ -469,7 +469,7 @@ Scalar groups endpoints by **tag** in its sidebar. springdoc builds the tag list
 `shared/api/ApiTags.java`, the only place where tag names are written:
 
 ```java
-package com.example.payment.shared.api;
+package com.example.jadeway.shared.api;
 
 import io.swagger.v3.oas.models.tags.Tag;
 import java.util.List;
@@ -581,16 +581,16 @@ npx openapi-typescript https://<domain>/v3/api-docs -o src/api/schema.generated.
 
 # Stage 8: a test, and the profile rules
 
-`src/test/java/com/example/payment/shared/api/OpenApiDocsTest.java`:
+`src/test/java/com/example/jadeway/shared/api/OpenApiDocsTest.java`:
 
 ```java
-package com.example.payment.shared.api;
+package com.example.jadeway.shared.api;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.example.payment.TestcontainersConfiguration;
+import com.example.jadeway.TestcontainersConfiguration;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;

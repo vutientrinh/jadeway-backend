@@ -57,7 +57,7 @@ Payment executor consumer
 - `V2__outbox_events.sql`: outbox table with partial indexes for pending rows and expired leases.
 - `V3__consumed_events.sql`: inbox table, unique `(consumer_name, event_id)`.
 - `ddl-auto=validate` in `application.properties` and `docker-compose.yml`; no `baseline-on-migrate`.
-- `PaymentApplicationTests` moved to `com.example.payment`; runs on Testcontainers PostgreSQL 17 and asserts migrations 1–3 are applied.
+- `JadewayBackendApplicationTests` moved to `com.example.jadeway`; runs on Testcontainers PostgreSQL 17 and asserts migrations 1–3 are applied.
 
 **Why first:** the application relied on Hibernate-created tables while the only migration was the outbox `V1`. Applying it to a database that already had domain tables would have left schema ownership inconsistent.
 
@@ -67,7 +67,7 @@ Payment executor consumer
 - Create/baseline Flyway migrations for existing `users`, `products`, `orders`, `order_items`, and `payments` tables before deploying outbox.
 - Rename/resequence the outbox migration if an existing Flyway history already has version `1`.
 - Configure local/test PostgreSQL datasource and Flyway locations.
-- Repair `PaymentApplicationTests` package/configuration so it loads `com.example.payment.PaymentApplication`.
+- Repair `JadewayBackendApplicationTests` package/configuration so it loads `com.example.jadeway.JadewayBackendApplication`.
 
 **Acceptance criteria:** a fresh PostgreSQL database is built only by Flyway; `mvnw.cmd test` has a green application context test using an isolated test database.
 

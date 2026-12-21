@@ -64,7 +64,7 @@ Two deliberate differences from the mock:
 | 5 | Forgot / reset password | curl |
 | 6 | Request limit on `/api/auth/*` | 21st request in a minute → 429 |
 
-Paths are relative to `src/main/java/com/example/payment/` unless they start with `src/`, `pom` or `docker`.
+Paths are relative to `src/main/java/com/example/jadeway/` unless they start with `src/`, `pom` or `docker`.
 
 ---
 
@@ -157,7 +157,7 @@ For `.\mvnw.cmd spring-boot:run`, pass the profile: `.\mvnw.cmd spring-boot:run 
 `shared/security/ProdSafetyCheck.java`: prod must never hand out codes.
 
 ```java
-package com.example.payment.shared.security;
+package com.example.jadeway.shared.security;
 
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -220,7 +220,7 @@ and two nested classes:
 
 ### 1.5 Redis for the tests
 
-`src/test/java/com/example/payment/TestcontainersConfiguration.java` — add a second bean:
+`src/test/java/com/example/jadeway/TestcontainersConfiguration.java` — add a second bean:
 
 ```java
   @Bean
@@ -238,7 +238,7 @@ tells Spring Boot to point `spring.data.redis.*` at this container.
 `shared/application/UnprocessableException.java`
 
 ```java
-package com.example.payment.shared.application;
+package com.example.jadeway.shared.application;
 
 /** Becomes HTTP 422: the request is well-formed but cannot be done (wrong or expired code). */
 public class UnprocessableException extends RuntimeException {
@@ -251,7 +251,7 @@ public class UnprocessableException extends RuntimeException {
 `shared/application/TooManyRequestsException.java`
 
 ```java
-package com.example.payment.shared.application;
+package com.example.jadeway.shared.application;
 
 /** Becomes HTTP 429. */
 public class TooManyRequestsException extends RuntimeException {
@@ -310,7 +310,7 @@ later anything else that needs "at most N per time window".
 Port — `shared/ratelimit/RateLimiter.java`
 
 ```java
-package com.example.payment.shared.ratelimit;
+package com.example.jadeway.shared.ratelimit;
 
 import java.time.Duration;
 
@@ -326,7 +326,7 @@ public interface RateLimiter {
 Implementation — `shared/ratelimit/RedisRateLimiter.java`
 
 ```java
-package com.example.payment.shared.ratelimit;
+package com.example.jadeway.shared.ratelimit;
 
 import java.time.Duration;
 import lombok.RequiredArgsConstructor;
@@ -380,14 +380,14 @@ How it works, with limit 3 per minute:
 
 ### ✅ Stage 2 check
 
-`src/test/java/com/example/payment/shared/ratelimit/RedisRateLimiterTest.java`
+`src/test/java/com/example/jadeway/shared/ratelimit/RedisRateLimiterTest.java`
 
 ```java
-package com.example.payment.shared.ratelimit;
+package com.example.jadeway.shared.ratelimit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.example.payment.TestcontainersConfiguration;
+import com.example.jadeway.TestcontainersConfiguration;
 import java.time.Duration;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -434,7 +434,7 @@ Run `.\mvnw.cmd test`.
 `identity/application/otp/OtpPurpose.java`
 
 ```java
-package com.example.payment.identity.application.otp;
+package com.example.jadeway.identity.application.otp;
 
 public enum OtpPurpose {
   REGISTER,
@@ -445,7 +445,7 @@ public enum OtpPurpose {
 `identity/application/otp/StoredOtp.java` — what sits in Redis:
 
 ```java
-package com.example.payment.identity.application.otp;
+package com.example.jadeway.identity.application.otp;
 
 import java.util.UUID;
 
@@ -457,7 +457,7 @@ public record StoredOtp(
 `identity/application/otp/OtpChallenge.java` — what the service hands back:
 
 ```java
-package com.example.payment.identity.application.otp;
+package com.example.jadeway.identity.application.otp;
 
 import java.time.Instant;
 
@@ -473,7 +473,7 @@ public record OtpChallenge(String otpId, Instant resendAvailableAt, Instant expi
 Port — `identity/application/otp/OtpChallengeStore.java`
 
 ```java
-package com.example.payment.identity.application.otp;
+package com.example.jadeway.identity.application.otp;
 
 import java.time.Duration;
 import java.util.Optional;
@@ -494,10 +494,10 @@ public interface OtpChallengeStore {
 Implementation — `identity/infrastructure/redis/RedisOtpChallengeStore.java`
 
 ```java
-package com.example.payment.identity.infrastructure.redis;
+package com.example.jadeway.identity.infrastructure.redis;
 
-import com.example.payment.identity.application.otp.OtpChallengeStore;
-import com.example.payment.identity.application.otp.StoredOtp;
+import com.example.jadeway.identity.application.otp.OtpChallengeStore;
+import com.example.jadeway.identity.application.otp.StoredOtp;
 import java.time.Duration;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -553,7 +553,7 @@ inside the JSON would need read-change-write, which is not atomic.
 Port — `identity/application/otp/OtpSender.java`
 
 ```java
-package com.example.payment.identity.application.otp;
+package com.example.jadeway.identity.application.otp;
 
 public interface OtpSender {
   void send(String phone, String code, OtpPurpose purpose);
@@ -563,10 +563,10 @@ public interface OtpSender {
 Simulation — `identity/infrastructure/otp/LoggingOtpSender.java`
 
 ```java
-package com.example.payment.identity.infrastructure.otp;
+package com.example.jadeway.identity.infrastructure.otp;
 
-import com.example.payment.identity.application.otp.OtpPurpose;
-import com.example.payment.identity.application.otp.OtpSender;
+import com.example.jadeway.identity.application.otp.OtpPurpose;
+import com.example.jadeway.identity.application.otp.OtpSender;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
@@ -587,13 +587,13 @@ public class LoggingOtpSender implements OtpSender {
 `identity/application/otp/OtpService.java`
 
 ```java
-package com.example.payment.identity.application.otp;
+package com.example.jadeway.identity.application.otp;
 
-import com.example.payment.customer.domain.UserEntity;
-import com.example.payment.shared.application.TooManyRequestsException;
-import com.example.payment.shared.application.UnprocessableException;
-import com.example.payment.shared.ratelimit.RateLimiter;
-import com.example.payment.shared.security.IdentityProperties;
+import com.example.jadeway.customer.domain.UserEntity;
+import com.example.jadeway.shared.application.TooManyRequestsException;
+import com.example.jadeway.shared.application.UnprocessableException;
+import com.example.jadeway.shared.ratelimit.RateLimiter;
+import com.example.jadeway.shared.security.IdentityProperties;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -723,18 +723,18 @@ Why each protection exists — a 6-digit code has only 1,000,000 possibilities:
 
 ### ✅ Stage 3 check — unit tests with a fake store (no Redis needed)
 
-`src/test/java/com/example/payment/identity/application/otp/OtpServiceTest.java`
+`src/test/java/com/example/jadeway/identity/application/otp/OtpServiceTest.java`
 
 ```java
-package com.example.payment.identity.application.otp;
+package com.example.jadeway.identity.application.otp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.example.payment.customer.domain.UserEntity;
-import com.example.payment.shared.application.TooManyRequestsException;
-import com.example.payment.shared.application.UnprocessableException;
-import com.example.payment.shared.security.IdentityProperties;
+import com.example.jadeway.customer.domain.UserEntity;
+import com.example.jadeway.shared.application.TooManyRequestsException;
+import com.example.jadeway.shared.application.UnprocessableException;
+import com.example.jadeway.shared.security.IdentityProperties;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
@@ -937,7 +937,7 @@ the account.
 `identity/api/request/VerifyOtpRequest.java`
 
 ```java
-package com.example.payment.identity.api.request;
+package com.example.jadeway.identity.api.request;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -950,7 +950,7 @@ public record VerifyOtpRequest(
 `identity/api/request/ResendOtpRequest.java`
 
 ```java
-package com.example.payment.identity.api.request;
+package com.example.jadeway.identity.api.request;
 
 import jakarta.validation.constraints.NotBlank;
 
@@ -960,9 +960,9 @@ public record ResendOtpRequest(@NotBlank String otpId) {}
 `identity/api/response/OtpChallengeResponse.java`
 
 ```java
-package com.example.payment.identity.api.response;
+package com.example.jadeway.identity.api.response;
 
-import com.example.payment.identity.application.otp.OtpChallenge;
+import com.example.jadeway.identity.application.otp.OtpChallenge;
 
 /** ISO-8601 UTC strings, as the frontend expects. The code is deliberately not here. */
 public record OtpChallengeResponse(String otpId, String resendAvailableAt, String expiresAt) {
@@ -1128,7 +1128,7 @@ password. The Stage 3 test `aCodeForOnePurposeCannotBeUsedForAnother` covers it.
 `identity/api/request/ForgotPasswordRequest.java`
 
 ```java
-package com.example.payment.identity.api.request;
+package com.example.jadeway.identity.api.request;
 
 import jakarta.validation.constraints.NotBlank;
 
@@ -1138,7 +1138,7 @@ public record ForgotPasswordRequest(@NotBlank String phone) {}
 `identity/api/request/ResetPasswordRequest.java`
 
 ```java
-package com.example.payment.identity.api.request;
+package com.example.jadeway.identity.api.request;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -1193,9 +1193,9 @@ from one attacker trying a common password on thousands of phone numbers.
 `shared/security/AuthRateLimitFilter.java`
 
 ```java
-package com.example.payment.shared.security;
+package com.example.jadeway.shared.security;
 
-import com.example.payment.shared.ratelimit.RateLimiter;
+import com.example.jadeway.shared.ratelimit.RateLimiter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
